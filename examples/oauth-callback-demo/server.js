@@ -23,6 +23,16 @@ function baseFrom(req) {
   return `${proto}://${host}`;
 }
 
+function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
 function page(title, body) {
   return `<!DOCTYPE html>
 <html lang="ru">
@@ -121,8 +131,14 @@ function page(title, body) {
 }
 
 const server = http.createServer((req, res) => {
-  const base = baseFrom(req);
-  const url = new URL(req.url, base);
+  let url;
+  try {
+    url = new URL(req.url, baseFrom(req));
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Некорректный адрес запроса");
+    return;
+  }
 
   if (url.pathname === "/health") {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
@@ -164,10 +180,11 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === "/google_cb") {
-    const verifier = url.searchParams.get("oauth_verifier") || "(нет кода)";
-    const from = url.searchParams.get("from") || "неизвестно";
+    const verifier = escapeHtml(url.searchParams.get("oauth_verifier") || "(нет кода)");
+    const from = escapeHtml(url.searchParams.get("from") || "неизвестно");
+    const path = escapeHtml(url.pathname + url.search);
     const when = new Date().toLocaleString("ru-RU", { timeZone: "UTC" }) + " UTC";
-    visits.unshift({ when, verifier, from, path: url.pathname + url.search });
+    visits.unshift({ when, verifier, from, path });
     if (visits.length > 8) visits.length = 8;
 
     const list = visits
@@ -187,7 +204,7 @@ const server = http.createServer((req, res) => {
         <ul>
           <li>Откуда: <span class="mono">${from}</span></li>
           <li>Код: <span class="mono">${verifier}</span></li>
-          <li>Путь: <span class="mono">${url.pathname}${url.search}</span></li>
+          <li>Путь: <span class="mono">${path}</span></li>
         </ul>
       </div>
       <div class="panel">
